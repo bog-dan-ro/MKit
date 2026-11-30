@@ -2,7 +2,6 @@
 #pragma once
 
 #include "M68000.h"
-#include <SafeCpp.h>
 #include <filesystem>
 #include <memory>
 #include <set>
@@ -70,7 +69,4 @@ private:
     class Impl;
     std::unique_ptr<Impl> impl_;
 };
-
-// Acquire a guard around an entire command or frame when sharing a machine.
-using SharedMegaDrive = safe::SharedPtr<MegaDrive>;
 } // namespace mkit

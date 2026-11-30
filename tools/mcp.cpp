@@ -143,14 +143,13 @@ std::string screenshot(const MegaDrive &md)
 }
 class Tools
 {
-    SharedMegaDrive machine_;
+    std::unique_ptr<MegaDrive> machine_;
     template <class F> std::string command(F fn)
     {
         try {
             if (!machine_)
                 throw std::runtime_error("Load a cartridge with loadRom first");
-            auto guard = machine_.writeLock();
-            return json::serialize(fn(*guard));
+            return json::serialize(fn(*machine_));
         } catch (const std::exception &e) {
             return json::serialize(Object{ { "error", e.what() } });
         }
@@ -159,7 +158,7 @@ class Tools
 public:
     void open(const std::filesystem::path &path)
     {
-        machine_ = safe::makeShared<MegaDrive>(path);
+        machine_ = std::make_unique<MegaDrive>(path);
     }
     [[= mcp::tool_t{ "Load a local raw Mega Drive cartridge and reset the machine." }]] std::string
             loadRom(std::string_view path)

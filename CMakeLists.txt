@@ -6,30 +6,26 @@ option(MKIT_BUILD_TOOLS "Build the headless runner and terminal debugger" ${PROJ
 option(MKIT_BUILD_SDL "Build the SDL3 player" ${PROJECT_IS_TOP_LEVEL})
 option(MKIT_BUILD_MCP "Build the MCP++ stdio server (requires C++26 reflection)" ${PROJECT_IS_TOP_LEVEL})
 option(MKIT_BUILD_TESTS "Build MKit tests" ${PROJECT_IS_TOP_LEVEL})
-option(MKIT_INSTALL "Install MKit using an installed ZxKit CMake package" OFF)
+option(MKIT_INSTALL "Install MKit using an installed ZxKit CMake package" ${PROJECT_IS_TOP_LEVEL})
 
 include(FetchContent)
 include(GNUInstallDirs)
-include(cmake/Dependencies.cmake)
-if(MKIT_INSTALL)
-    find_package(zxkit 1.0 REQUIRED CONFIG)
-elseif(NOT TARGET ZX::Kit)
-    # A SafeCpp package found inside ZxKit's subdirectory is scoped to that directory.
-    if(NOT TARGET Safe::CPP)
-        find_package(SafeCpp 1.0 QUIET CONFIG)
-    endif()
+
+find_package(zxkit 1.0 CONFIG)
+if(NOT TARGET ZX::Kit)
     FetchContent_Declare(ZxKit
-        URL https://codeload.github.com/bog-dan-ro/ZxKit/tar.gz/f0842602cb473c836f0fb3e5bb33df2d60179ad8
-        URL_HASH SHA256=d19fd92f70fda0bb28df00f9740f7cf61ae22981c3216e42d81acb003b94dafc
+        GIT_REPOSITORY https://github.com/bog-dan-ro/ZxKit.git
+        GIT_TAG f0842602cb473c836f0fb3e5bb33df2d60179ad8
         EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(ZxKit)
 endif()
 
 FetchContent_Declare(ymfm
-    URL "${MKIT_YMFM_URL}"
-    URL_HASH "SHA256=${MKIT_YMFM_SHA256}"
+    GIT_REPOSITORY https://github.com/aaronsgiles/ymfm.git
+    GIT_TAG 81aec25ccbb98f4873a255f7551ac4dadac59b4a
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(ymfm)
+
 add_library(mkit_ymfm OBJECT
     ${ymfm_SOURCE_DIR}/src/ymfm_opn.cpp
     ${ymfm_SOURCE_DIR}/src/ymfm_adpcm.cpp
@@ -38,15 +34,25 @@ target_include_directories(mkit_ymfm SYSTEM PRIVATE ${ymfm_SOURCE_DIR}/src)
 target_compile_features(mkit_ymfm PRIVATE cxx_std_17)
 set_target_properties(mkit_ymfm PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-add_library(mkit src/M68000.cpp src/Disassembler.cpp src/MegaDrive.cpp src/Vdp.cpp src/Sound.cpp
-    $<TARGET_OBJECTS:mkit_ymfm>)
+set (SRCS README.md
+    src/Decode.h
+    src/Disassembler.cpp
+    src/Endian.h
+    src/M68000.cpp include/mkit/M68000.h
+    src/MegaDrive.cpp include/mkit/MegaDrive.h
+    src/Sound.cpp src/Sound.h
+    src/Vdp.cpp src/Vdp.h
+)
+
+add_library(mkit ${SRCS} $<TARGET_OBJECTS:mkit_ymfm>)
+
 add_library(MKit::MKit ALIAS mkit)
 target_include_directories(mkit SYSTEM PRIVATE ${ymfm_SOURCE_DIR}/src)
 target_include_directories(mkit PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_compile_features(mkit PUBLIC cxx_std_23)
-target_link_libraries(mkit PUBLIC Safe::CPP PRIVATE ZX::Kit)
+target_link_libraries(mkit PRIVATE ZX::Kit)
 
 if(MKIT_BUILD_TOOLS)
     add_executable(mkit-run tools/runner.cpp)
@@ -60,11 +66,14 @@ endif()
 if(MKIT_BUILD_MCP)
     find_package(Boost 1.92 REQUIRED COMPONENTS json)
     find_package(PNG REQUIRED)
-    FetchContent_Declare(MCPpp
-        URL "${MKIT_MCPPP_URL}"
-        URL_HASH "SHA256=${MKIT_MCPPP_SHA256}"
-        EXCLUDE_FROM_ALL)
-    FetchContent_MakeAvailable(MCPpp)
+    find_package(MCPpp 0.1 CONFIG COMPONENTS core)
+    if(NOT TARGET mcp::mcpp)
+        FetchContent_Declare(MCPpp
+            GIT_REPOSITORY https://github.com/bog-dan-ro/MCPpp.git
+            GIT_TAG 164a284ed5d77c9c4144791aa52e6c174c98ecb8
+            EXCLUDE_FROM_ALL)
+        FetchContent_MakeAvailable(MCPpp)
+    endif()
     add_executable(mkit-mcp tools/mcp.cpp)
     target_link_libraries(mkit-mcp PRIVATE MKit::MKit mcp::mcpp Boost::json PNG::PNG)
     target_compile_features(mkit-mcp PRIVATE cxx_std_26)

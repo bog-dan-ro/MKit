@@ -6,9 +6,10 @@ Build-Depends: debhelper-compat (= 13),
  cmake (>= 3.30),
  g++ (>= 4:16.2),
  libboost-json-dev (>= 1.92),
+ libmcppp-dev (>= 0.1.0),
  libpng-dev,
  libsdl3-dev (>= 3.2),
- libzxkit-dev (>= 1.0.0-6),
+ libzxkit-dev (>= 1.0.0-7),
  ninja-build,
  python3 <!nocheck>,
 Standards-Version: 4.7.4
@@ -17,7 +18,7 @@ Rules-Requires-Root: no
 Package: libmkit-dev
 Section: libdevel
 Architecture: any
-Depends: ${misc:Depends}, libzxkit-dev (>= 1.0.0-6)
+Depends: ${misc:Depends}, libsafecpp-dev, libzxkit-dev (>= 1.0.0-7)
 Description: Motorola 68000 and Mega Drive emulation development files
  C++23 emulation library with a Motorola 68000 interpreter, disassembler,
  and Sega Mega Drive machine. Includes a static library, public headers,

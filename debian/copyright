@@ -5,7 +5,7 @@ Files: *
 Copyright: 2026 BogDan Vatra
 License: GPL-3+
 
-Files: debian/vendor/mcppp/* LICENSES/MCPpp.txt
+Files: LICENSES/MCPpp.txt
 Copyright: 2026 BogDan Vatra
 License: MIT
 

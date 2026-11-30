@@ -12,16 +12,19 @@ add_executable(consumer consumer.cpp)
 target_link_libraries(consumer PRIVATE MKit::MKit)
 EOF
 cat >"$test_dir/consumer.cpp" <<'EOF'
-#include <mkit/MegaDrive.h>
+#include <mkit/Engine.h>
 
 int main()
 {
-    mkit::MegaDrive machine(std::vector<std::uint8_t>{
+    auto machine = std::make_unique<mkit::MegaDrive>(std::vector<std::uint8_t>{
             0x00, 0xff, 0x80, 0x00, // Initial stack pointer.
             0x00, 0x00, 0x00, 0x08, // Reset vector.
             0x60, 0xfe,             // Branch to itself.
     });
-    return machine.runFrame() && machine.frames() == 1 ? 0 : 1;
+    if (!machine->runFrame() || machine->frames() != 1)
+        return 1;
+    mkit::Engine engine(std::move(machine), { .startPaused = true });
+    engine.stop();
 }
 EOF
 cmake -S "$test_dir" -B "$test_dir/build"
