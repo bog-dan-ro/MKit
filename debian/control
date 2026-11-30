@@ -1,0 +1,32 @@
+Source: mkit
+Section: libs
+Priority: optional
+Maintainer: BogDan Vatra <bogdan@kde.org>
+Build-Depends: debhelper-compat (= 13),
+ cmake (>= 3.30),
+ g++ (>= 4:16.2),
+ libboost-json-dev (>= 1.92),
+ libpng-dev,
+ libsdl3-dev (>= 3.2),
+ libzxkit-dev (>= 1.0.0-6),
+ ninja-build,
+ python3 <!nocheck>,
+Standards-Version: 4.7.4
+Rules-Requires-Root: no
+
+Package: libmkit-dev
+Section: libdevel
+Architecture: any
+Depends: ${misc:Depends}, libzxkit-dev (>= 1.0.0-6)
+Description: Motorola 68000 and Mega Drive emulation development files
+ C++23 emulation library with a Motorola 68000 interpreter, disassembler,
+ and Sega Mega Drive machine. Includes a static library, public headers,
+ and CMake package files. The sound CPU uses ZxKit's Z80 core.
+
+Package: mkit-tools
+Section: utils
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: Sega Mega Drive emulator, debugger, and MCP server
+ Includes the SDL3 player, a headless runner with a terminal debugger, and
+ a stdio Model Context Protocol server for controlling one Mega Drive.

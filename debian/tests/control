@@ -1,0 +1,2 @@
+Tests: installed
+Depends: @, cmake, g++ (>= 4:16.2), python3

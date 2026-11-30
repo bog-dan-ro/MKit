@@ -1,0 +1,34 @@
+.TH MKIT-RUN 1
+.SH NAME
+mkit-run \- run or debug a Mega Drive cartridge without a window
+.SH SYNOPSIS
+.B mkit-run
+.I ROM
+.RI [ options ]
+.SH DESCRIPTION
+.B mkit-run
+loads a raw Mega Drive cartridge, advances the machine by one frame by
+default, and reports the 68000 state. Use
+.B \-\-debug
+to control execution from the terminal.
+.SH OPTIONS
+.TP
+.BI \-\-frames " count"
+Run the specified number of frames.
+.TP
+.BI \-\-region " U|E|J"
+Override cartridge region detection with USA, Europe, or Japan.
+.TP
+.B \-\-debug
+Open the terminal debugger. Enter
+.B help
+for commands.
+.TP
+.BI \-\-screenshot " file"
+Write the final display as a PPM image.
+.TP
+.B \-\-help
+Show command-line usage.
+.SH SEE ALSO
+.BR mkit-mcp (1),
+.BR mkit-sdl (1)

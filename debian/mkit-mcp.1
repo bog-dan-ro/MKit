@@ -1,0 +1,26 @@
+.TH MKIT-MCP 1
+.SH NAME
+mkit-mcp \- control a Mega Drive emulator over MCP
+.SH SYNOPSIS
+.B mkit-mcp
+.RI [ ROM ]
+.br
+.B mkit-mcp \-\-list-tools
+.SH DESCRIPTION
+.B mkit-mcp
+serves Model Context Protocol requests over standard input and output.
+Each process controls one machine. To load a raw cartridge, pass its
+path at startup or call the
+.B loadRom
+tool.
+.PP
+The server supports controller input, breakpoints, instruction tracing,
+memory and video inspection, and audio and screen captures. Emulated time
+advances on execution requests.
+.SH OPTIONS
+.TP
+.B \-\-list-tools
+Print the available tools and their argument schemas as JSON and exit.
+.SH SEE ALSO
+.BR mkit-run (1),
+.BR mkit-sdl (1)

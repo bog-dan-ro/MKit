@@ -1,0 +1,26 @@
+.TH MKIT-SDL 1
+.SH NAME
+mkit-sdl \- play a Mega Drive cartridge in an SDL3 window
+.SH SYNOPSIS
+.B mkit-sdl
+.I ROM
+.RB [ \-\-frames
+.IR count ]
+.SH DESCRIPTION
+.B mkit-sdl
+loads a raw Mega Drive cartridge and uses its header to select PAL or NTSC
+timing. Use the arrow keys for the D-pad, Z, X, and C for A, B, and C, and
+Enter for Start. SDL gamepads are supported.
+.PP
+Space toggles pause, F10 steps one 68000 instruction, F5 resets the machine,
+and Escape quits.
+.SH OPTIONS
+.TP
+.BI \-\-frames " count"
+Exit after the specified number of frames.
+.TP
+.B \-\-help
+Show command-line usage.
+.SH SEE ALSO
+.BR mkit-mcp (1),
+.BR mkit-run (1)

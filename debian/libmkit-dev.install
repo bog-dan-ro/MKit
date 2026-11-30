@@ -1,0 +1,3 @@
+usr/include/mkit
+usr/lib/*/libmkit.a
+usr/lib/*/cmake/MKit

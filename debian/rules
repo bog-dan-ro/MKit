@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@ --buildsystem=cmake+ninja
+
+override_dh_auto_configure:
+	@test -f debian/vendor/ymfm/src/ymfm_opn.cpp && test -f debian/vendor/mcppp/CMakeLists.txt || \
+		{ echo "Prepare the pinned dependencies with cmake -P debian/fetch-vendor.cmake" >&2; exit 1; }
+	dh_auto_configure -- \
+		-DBUILD_SHARED_LIBS=OFF -DMKIT_INSTALL=ON \
+		-DMKIT_BUILD_TOOLS=ON -DMKIT_BUILD_SDL=ON -DMKIT_BUILD_MCP=ON \
+		-DMKIT_BUILD_TESTS=$(if $(filter nocheck,$(DEB_BUILD_OPTIONS) $(DEB_BUILD_PROFILES)),OFF,ON) \
+		-DFETCHCONTENT_FULLY_DISCONNECTED=ON \
+		-DFETCHCONTENT_SOURCE_DIR_YMFM="$(CURDIR)/debian/vendor/ymfm" \
+		-DFETCHCONTENT_SOURCE_DIR_MCPPP="$(CURDIR)/debian/vendor/mcppp"
