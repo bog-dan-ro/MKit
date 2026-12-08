@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mkit/MegaDrive.h"
 #include "Vdp.h"
+#include <zxkit/media/Compression.h>
 #include <algorithm>
 #include <array>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <tuple>
+#include <vector>
 
 using namespace mkit;
 namespace {
@@ -215,6 +219,130 @@ std::vector<uint8_t> testCartridge()
     emit(0x60fe);
     return rom;
 }
+// Puts a raw image behind a Super Magic Drive copier header, interleaved or as it is.
+std::vector<uint8_t> copierImage(std::span<const uint8_t> rom, bool interleaved)
+{
+    constexpr size_t block = 16384;
+    std::vector<uint8_t> image(512);
+    image[0] = uint8_t(rom.size() / block);
+    image[1] = 3;
+    image[8] = 0xaa;
+    image[9] = 0xbb;
+    image[10] = 6;
+    image.insert(image.end(), rom.begin(), rom.end());
+    for (size_t i = 0; interleaved && i < rom.size(); ++i) {
+        const size_t at = i % block;
+        image[512 + i - at + (at % 2 ? 0 : block / 2) + at / 2] = rom[i];
+    }
+    return image;
+}
+using ZipFiles = std::vector<std::pair<std::string, std::vector<uint8_t>>>;
+// Deflates files into a ZIP archive. A streamed archive, as macOS Finder writes them, leaves
+// sizes and CRC out of the local headers and puts them in a descriptor after each entry.
+std::vector<uint8_t> zipArchive(const ZipFiles &files, bool streamed)
+{
+    std::vector<uint8_t> zip, directory;
+    const auto put = [](std::vector<uint8_t> &to, size_t value, unsigned size) {
+        for (unsigned i = 0; i < size; ++i)
+            to.push_back(uint8_t(value >> 8 * i));
+    };
+    for (const auto &[name, data] : files) {
+        // zlib wraps raw deflate in a 2-byte header and a 4-byte checksum.
+        const auto wrapped = zxkit::zlibCompress(data);
+        const std::span packed = std::span(wrapped).subspan(2, wrapped.size() - 6);
+        const uint32_t crc = zxkit::computeCrc32(data);
+        const size_t offset = zip.size();
+        const auto header = [&](std::vector<uint8_t> &to, bool central) {
+            const bool sized = central || !streamed;
+            put(to, central ? 0x02014b50 : 0x04034b50, 4);
+            if (central)
+                put(to, 20, 2); // made by
+            put(to, 20, 2); // needed to extract
+            put(to, streamed ? 8 : 0, 2);
+            put(to, 8, 2); // deflate
+            put(to, 0, 4); // time and date
+            put(to, sized ? crc : 0, 4);
+            put(to, sized ? packed.size() : 0, 4);
+            put(to, sized ? data.size() : 0, 4);
+            put(to, name.size(), 2);
+            put(to, 0, 2); // extra field
+            if (central) {
+                to.insert(to.end(), 10, 0); // comment, disk and attributes
+                put(to, offset, 4);
+            }
+            to.insert(to.end(), name.begin(), name.end());
+        };
+        header(zip, false);
+        zip.insert(zip.end(), packed.begin(), packed.end());
+        if (streamed) {
+            put(zip, 0x08074b50, 4);
+            put(zip, crc, 4);
+            put(zip, packed.size(), 4);
+            put(zip, data.size(), 4);
+        }
+        header(directory, true);
+    }
+    const size_t start = zip.size();
+    zip.insert(zip.end(), directory.begin(), directory.end());
+    put(zip, 0x06054b50, 4);
+    put(zip, 0, 4); // disk numbers
+    put(zip, files.size(), 2);
+    put(zip, files.size(), 2);
+    put(zip, directory.size(), 4);
+    put(zip, start, 4);
+    put(zip, 0, 2); // comment
+    return zip;
+}
+void cartridgeFormatTest()
+{
+    auto raw = testCartridge();
+    check(raw.size() % 16384 == 512
+                  && MegaDrive(raw).regionSize(MemoryRegion::Cartridge) == raw.size(),
+          "unnamed raw image with a copier-sized length is kept whole");
+    raw.resize(0xc000);
+    std::ranges::copy(std::string_view("SEGA MEGA DRIVE "), raw.begin() + 0x100);
+    MegaDrive plain(raw);
+    plain.runFrame();
+    const auto snapshot = plain.saveSnapshot();
+    plain.runFrame();
+    const auto expected = plain.saveSnapshot();
+    // A cartridge file must yield the raw ROM: the same bytes, region and machine.
+    const auto loads = [&](std::vector<uint8_t> file) {
+        MegaDrive md(std::move(file));
+        if (md.regionSize(MemoryRegion::Cartridge) != raw.size()
+            || md.readRegion(MemoryRegion::Cartridge, 0, raw.size()) != raw
+            || md.region() != Region::Europe)
+            return false;
+        md.loadSnapshot(snapshot);
+        md.runFrame();
+        return md.saveSnapshot() == expected;
+    };
+    const auto fails = [](std::vector<uint8_t> file) {
+        try {
+            MegaDrive md(std::move(file));
+            return false;
+        } catch (const std::exception &) {
+            return true;
+        }
+    };
+    check(loads(copierImage(raw, true)), "SMD image deinterleaves to the raw cartridge");
+    check(loads(copierImage(raw, false)), "copier header in front of a plain ROM");
+    auto swapped = raw;
+    for (size_t i = 0; i < swapped.size(); i += 2)
+        std::swap(swapped[i], swapped[i + 1]);
+    check(loads(swapped), "byte-swapped dump");
+    const ZipFiles files{ { "readme.txt", { 'h', 'i' } }, { "game.smd", copierImage(raw, true) } };
+    check(loads(zipArchive(files, false)) && loads(zipArchive(files, true)),
+          "largest file of a ZIP, sized up front or streamed");
+    const auto zip = zipArchive(files, false);
+    auto damaged = zip;
+    const auto name = std::ranges::search(zip, std::string_view("game.smd"));
+    damaged.at(size_t(name.end() - zip.begin()) + 16) ^= 0xff; // inside the deflated cartridge
+    check(fails(damaged), "damaged ZIP entry");
+    check(fails({ zip.begin(), zip.end() - 1 }), "truncated ZIP archive");
+    check(fails(zipArchive({ { "big.bin", std::vector<uint8_t>(4 * 1024 * 1024 + 1024) } }, false)),
+          "ZIP entry larger than a cartridge");
+}
 void machineTest()
 {
     MegaDrive md(testCartridge());
@@ -246,6 +374,56 @@ void machineTest()
     check(md.audio().size() > other.audio().size() && other.frameRate() > 59,
           "region clocks and independent machines");
 }
+void snapshotTest()
+{
+    MegaDrive a(testCartridge());
+    for (int i = 0; i < 3; ++i)
+        a.runFrame();
+    const auto snapshot = a.saveSnapshot();
+    auto play = [](MegaDrive &md) {
+        std::vector<int16_t> audio;
+        for (int i = 0; i < 5; ++i) {
+            md.runFrame();
+            audio.insert(audio.end(), md.audio().begin(), md.audio().end());
+        }
+        return std::tuple(md.registers().pc, md.cycles(), md.frames(),
+                          std::vector(md.pixels().begin(), md.pixels().end()), audio);
+    };
+    auto expected = play(a);
+    MegaDrive b(testCartridge());
+    b.loadSnapshot(snapshot);
+    check(b.frames() == 3 && b.saveSnapshot() == snapshot, "snapshot loads into a fresh machine");
+    check(play(b) == expected, "restored machine continues identically");
+    a.loadSnapshot(snapshot);
+    check(play(a) == expected, "rewinding a running machine");
+
+    const auto before = a.saveSnapshot();
+    auto fails = [&](std::span<const uint8_t> data) {
+        try {
+            a.loadSnapshot(data);
+        } catch (const std::exception &) {
+            return a.saveSnapshot() == before;
+        }
+        return false;
+    };
+    check(fails({}) && fails(std::span(snapshot).first(snapshot.size() - 1)), "truncated snapshot");
+    check(fails(std::span(snapshot).first(snapshot.size() / 2)), "snapshot cut inside a block");
+    auto corrupt = snapshot;
+    corrupt[0] = 'X';
+    check(fails(corrupt), "bad snapshot signature");
+    auto padded = snapshot;
+    padded.push_back(0);
+    check(fails(padded), "trailing snapshot bytes");
+    auto other = testCartridge();
+    other[0x300] ^= 1;
+    MegaDrive different(other);
+    different.runFrame();
+    try {
+        different.loadSnapshot(snapshot);
+        check(false, "snapshot of another cartridge");
+    } catch (const std::invalid_argument &) {
+    }
+}
 } // namespace
 int main()
 {
@@ -253,6 +431,8 @@ int main()
         cpuTest();
         vdpTest();
         machineTest();
+        cartridgeFormatTest();
+        snapshotTest();
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
         return 1;

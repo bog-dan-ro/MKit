@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Vdp.h"
 #include "Endian.h"
+#include <zxkit/core/StateStream.h>
 #include <algorithm>
 
 namespace mkit {
@@ -17,6 +18,45 @@ void Vdp::reset(bool pal)
     ++graphicsVersion_;
     ++paletteVersion_;
     pal_ = pal;
+}
+void Vdp::saveState(zxkit::StateWriter &w) const
+{
+    w.writeBytes(vram_);
+    for (auto v : cram_)
+        w.write(v);
+    for (auto v : vsram_)
+        w.write(v);
+    for (auto v : palette_)
+        w.write(v);
+    w.writeBytes(regs_);
+    for (auto v : pixels)
+        w.write(v);
+    w.write(address_);
+    w.write(code_);
+    w.write(hintCount_);
+    for (bool v : { second_, fillPending_, vint_, hint_, collision_, overflow_, odd_ })
+        w.writeBool(v);
+}
+void Vdp::loadState(zxkit::StateReader &r)
+{
+    r.readBytes(vram_);
+    for (auto &v : cram_)
+        v = r.read<uint16_t>();
+    for (auto &v : vsram_)
+        v = r.read<uint16_t>();
+    for (auto &v : palette_)
+        v = r.read<uint32_t>();
+    r.readBytes(regs_);
+    for (auto &v : pixels)
+        v = r.read<uint32_t>();
+    address_ = r.read<uint16_t>();
+    code_ = r.read<uint8_t>();
+    hintCount_ = r.read<uint8_t>();
+    for (bool *v : { &second_, &fillPending_, &vint_, &hint_, &collision_, &overflow_, &odd_ })
+        *v = r.readBool();
+    // Cached scanlines were rendered from the previous contents.
+    ++graphicsVersion_;
+    ++paletteVersion_;
 }
 uint16_t Vdp::word(uint16_t a) const
 {

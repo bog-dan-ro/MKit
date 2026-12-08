@@ -2,7 +2,9 @@
 #include "mkit/MegaDrive.h"
 #include "Sound.h"
 #include "Vdp.h"
+#include <zxkit/core/StateStream.h>
 #include <zxkit/cpu/Z80Cpu.h>
+#include <zxkit/media/Compression.h>
 #include <algorithm>
 #include <bit>
 #include <fstream>
@@ -14,19 +16,148 @@ namespace mkit {
 namespace {
 constexpr unsigned lineTicks = 3420;
 constexpr size_t cartridgeLimit = 4 * 1024 * 1024;
+constexpr size_t copierHeader = 512;
+constexpr size_t smdBlock = 16384;
+constexpr std::string_view snapshotTag = "MKSN";
+constexpr uint32_t snapshotVersion = 1;
+uint64_t fnv1a(std::span<const uint8_t> bytes)
+{
+    uint64_t hash = 0xcbf29ce484222325;
+    for (auto byte : bytes)
+        hash = (hash ^ byte) * 0x100000001b3;
+    return hash;
+}
 std::vector<uint8_t> readRom(const std::filesystem::path &path)
 {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file)
         throw std::runtime_error("Cannot open cartridge: " + path.string());
     auto length = file.tellg();
-    if (length < 8 || length > std::streamoff(cartridgeLimit))
-        throw std::invalid_argument("Expected a raw cartridge between 8 bytes and 4 MiB");
+    if (length < 0 || length > std::streamoff(cartridgeFileLimit))
+        throw std::invalid_argument("Cartridge files are limited to 8 MiB");
     std::vector<uint8_t> bytes(static_cast<size_t>(length));
     file.seekg(0);
     if (!file.read(reinterpret_cast<char *>(bytes.data()), length))
         throw std::runtime_error("Could not read entire cartridge");
     return bytes;
+}
+bool matches(std::span<const uint8_t> bytes, size_t at, std::string_view tag)
+{
+    return at <= bytes.size() && tag.size() <= bytes.size() - at
+            && std::equal(tag.begin(), tag.end(), bytes.begin() + at,
+                          [](char a, uint8_t b) { return uint8_t(a) == b; });
+}
+uint32_t readLittle(std::span<const uint8_t> bytes, size_t at, unsigned size)
+{
+    uint32_t value = 0;
+    for (unsigned i = size; i--;)
+        value = value << 8 | bytes[at + i];
+    return value;
+}
+// Inflates the largest file in a ZIP archive, so a bundled readme never becomes the cartridge.
+// Sizes and CRC come from the central directory. zxkit reads them from the local header, where
+// archives that stream their entries leave them zero, so they are copied there first.
+std::vector<uint8_t> unzip(std::vector<uint8_t> zip)
+{
+    const std::span<uint8_t> bytes(zip);
+    const auto damaged = [] { return std::invalid_argument("Damaged ZIP archive"); };
+    // The end record is 22 bytes long and may be followed by a comment of up to 64 KiB.
+    std::optional<size_t> end;
+    for (size_t back = 0; !end && back <= 0xffff && back + 22 <= bytes.size(); ++back)
+        if (matches(bytes, bytes.size() - 22 - back, "PK\5\6"))
+            end = bytes.size() - 22 - back;
+    if (!end)
+        throw damaged();
+    size_t at = readLittle(bytes, *end + 16, 4);
+    const size_t directorySize = readLittle(bytes, *end + 12, 4);
+    if (at > *end || directorySize > *end - at)
+        throw damaged();
+    struct Entry
+    {
+        size_t local;
+        uint32_t packed, size, crc, flags;
+    };
+    std::optional<Entry> best;
+    for (const size_t stop = at + directorySize; at < stop;) {
+        if (stop - at < 46 || !matches(bytes, at, "PK\1\2"))
+            throw damaged();
+        const size_t nameLength = readLittle(bytes, at + 28, 2);
+        const size_t next = at + 46 + nameLength + readLittle(bytes, at + 30, 2)
+                + readLittle(bytes, at + 32, 2);
+        if (next > stop)
+            throw damaged();
+        const Entry entry{ readLittle(bytes, at + 42, 4), readLittle(bytes, at + 20, 4),
+                           readLittle(bytes, at + 24, 4), readLittle(bytes, at + 16, 4),
+                           readLittle(bytes, at + 8, 2) };
+        const bool folder = nameLength && bytes[at + 46 + nameLength - 1] == '/';
+        if (!folder && (!best || entry.size > best->size))
+            best = entry;
+        at = next;
+    }
+    if (!best)
+        throw std::invalid_argument("The ZIP archive holds no files");
+    if (best->size > cartridgeLimit + copierHeader)
+        throw std::invalid_argument("Expected a cartridge between 8 bytes and 4 MiB");
+    if (best->flags & 1)
+        throw std::invalid_argument("Encrypted ZIP archives are not supported");
+    if (!matches(bytes, best->local, "PK\3\4") || bytes.size() - best->local < 30)
+        throw damaged();
+    for (unsigned i = 0; i < 4; ++i) {
+        bytes[best->local + 18 + i] = uint8_t(best->packed >> 8 * i);
+        bytes[best->local + 22 + i] = uint8_t(best->size >> 8 * i);
+    }
+    auto rom = zxkit::extractFirstFromZip(bytes.subspan(best->local)).data;
+    if (rom.size() != best->size || zxkit::computeCrc32(rom) != best->crc)
+        throw std::invalid_argument("Damaged ZIP archive: the cartridge fails its CRC check");
+    return rom;
+}
+// The header at 0x100 names the console, "SEGA MEGA DRIVE" or "SEGA GENESIS", sometimes after
+// a space.
+bool hasConsoleName(std::span<const uint8_t> rom)
+{
+    return matches(rom, 0x100, "SEGA") || matches(rom, 0x101, "SEGA");
+}
+// Super Magic Drive blocks hold the odd bytes of their 16 KiB, then the even bytes.
+std::vector<uint8_t> deinterleave(std::span<const uint8_t> blocks)
+{
+    std::vector<uint8_t> rom(blocks.size());
+    for (size_t base = 0; base < rom.size(); base += smdBlock) {
+        auto odd = blocks.subspan(base, smdBlock / 2);
+        auto even = blocks.subspan(base + smdBlock / 2, smdBlock / 2);
+        for (size_t i = 0; i < smdBlock / 2; ++i) {
+            rom[base + 2 * i] = even[i];
+            rom[base + 2 * i + 1] = odd[i];
+        }
+    }
+    return rom;
+}
+// Copier dumps lead with a 512-byte header and keep whole 16 KiB blocks. The console name tells
+// whether the ROM behind the header is plain or Super Magic Drive interleaved. A ROM without one
+// counts as interleaved only when the header carries the SMD marker 0xAA 0xBB at offset 8.
+std::vector<uint8_t> stripCopierHeader(std::vector<uint8_t> image)
+{
+    if (image.size() < copierHeader + smdBlock || image.size() % smdBlock != copierHeader
+        || hasConsoleName(image))
+        return image;
+    const auto body = std::span(image).subspan(copierHeader);
+    if (hasConsoleName(body))
+        return { body.begin(), body.end() };
+    auto rom = deinterleave(body);
+    if (hasConsoleName(rom) || (image[8] == 0xaa && image[9] == 0xbb))
+        return rom;
+    return image;
+}
+// Turns a supported cartridge file into the raw ROM the 68000 sees.
+std::vector<uint8_t> decodeCartridge(std::vector<uint8_t> image)
+{
+    if (matches(image, 0, "PK\3\4"))
+        image = unzip(std::move(image));
+    image = stripCopierHeader(std::move(image));
+    // Dumps with each word stored little-endian read "ESAG" where the console is named.
+    if (matches(image, 0x100, "ESAG"))
+        for (size_t i = 0; i + 1 < image.size(); i += 2)
+            std::swap(image[i], image[i + 1]);
+    return image;
 }
 Region detectRegion(std::span<const uint8_t> rom)
 {
@@ -73,7 +204,8 @@ public:
           zcpu(zclock, mmu, contention, ports, im2)
     {
         if (rom.size() < 8 || rom.size() > cartridgeLimit)
-            throw std::invalid_argument("Unsupported cartridge length");
+            throw std::invalid_argument("Expected a cartridge between 8 bytes and 4 MiB");
+        cartridgeHash = fnv1a(rom);
         region = request == Region::Auto ? detectRegion(rom) : request;
         lines = region == Region::Europe ? 313 : 262;
         masterHz = region == Region::Europe ? 53203424 : 53693175;
@@ -117,6 +249,79 @@ public:
         nextLine = lineTicks;
         hit.reset();
         vdp.beginLine(0);
+    }
+    static constexpr size_t snapshotHeader = snapshotTag.size() + 4 + 1 + 4 + 8;
+    std::vector<uint8_t> save()
+    {
+        zxkit::StateWriter w(512 * 1024);
+        w.writeTag(snapshotTag);
+        w.write(snapshotVersion);
+        w.write<uint8_t>(uint8_t(region));
+        w.write<uint32_t>(uint32_t(cartridgeBytes));
+        w.write(cartridgeHash);
+        w.writeBytes(ram);
+        mmu.saveState(w);
+        zclock.saveState(w);
+        im2.saveState(w);
+        zcpu.saveState(w);
+        w.writeBool(zreset);
+        w.writeBool(busreq);
+        w.write(bank);
+        w.writeBytes(portData);
+        w.writeBytes(portDir);
+        w.write<uint32_t>(line);
+        w.write(frame);
+        w.write(nextLine);
+        cpu.saveState(w);
+        vdp.saveState(w);
+        sound.saveState(w);
+        return w.takeBuffer();
+    }
+    void loadBody(zxkit::StateReader &r)
+    {
+        r.readBytes(ram);
+        mmu.loadState(r);
+        zclock.loadState(r);
+        im2.loadState(r);
+        zcpu.loadState(r);
+        zreset = r.readBool();
+        busreq = r.readBool();
+        bank = r.read<uint32_t>();
+        r.readBytes(portData);
+        r.readBytes(portDir);
+        line = r.read<uint32_t>();
+        frame = r.read<uint64_t>();
+        nextLine = r.read<uint64_t>();
+        cpu.loadState(r);
+        vdp.loadState(r);
+        sound.loadState(r);
+    }
+    void restore(std::span<const uint8_t> data)
+    {
+        if (data.size() < snapshotHeader
+            || std::string_view(reinterpret_cast<const char *>(data.data()), snapshotTag.size())
+                    != snapshotTag)
+            throw std::invalid_argument("Not an MKit snapshot");
+        zxkit::StateReader r(data);
+        r.readSpan(snapshotTag.size());
+        if (r.read<uint32_t>() != snapshotVersion)
+            throw std::invalid_argument("Unsupported snapshot version");
+        if (r.read<uint8_t>() != uint8_t(region) || r.read<uint32_t>() != cartridgeBytes
+            || r.read<uint64_t>() != cartridgeHash)
+            throw std::invalid_argument("The snapshot belongs to another cartridge");
+        // A failure part way through must not leave a half-restored machine behind.
+        const auto backup = save();
+        try {
+            loadBody(r);
+            if (!r.eof() || line >= lines)
+                throw std::invalid_argument("Corrupt snapshot");
+        } catch (...) {
+            zxkit::StateReader original(backup);
+            original.readSpan(snapshotHeader);
+            loadBody(original);
+            throw;
+        }
+        hit.reset();
     }
     uint8_t pad(unsigned port) const
     {
@@ -366,6 +571,7 @@ public:
     }
     std::vector<uint8_t> rom;
     size_t cartridgeBytes;
+    uint64_t cartridgeHash{};
     std::array<uint8_t, 65536> ram{};
     M68000 cpu;
     Vdp vdp;
@@ -389,7 +595,7 @@ public:
 };
 
 MegaDrive::MegaDrive(std::vector<uint8_t> rom, Region region)
-    : impl_(std::make_unique<Impl>(std::move(rom), region))
+    : impl_(std::make_unique<Impl>(decodeCartridge(std::move(rom)), region))
 {
 }
 MegaDrive::MegaDrive(const std::filesystem::path &path, Region region)
@@ -515,6 +721,14 @@ void MegaDrive::pokeRam(uint32_t a, uint8_t v)
 Instruction MegaDrive::disassemble(uint32_t a) const
 {
     return impl_->cpu.disassemble(a);
+}
+std::vector<uint8_t> MegaDrive::saveSnapshot()
+{
+    return impl_->save();
+}
+void MegaDrive::loadSnapshot(std::span<const uint8_t> snapshot)
+{
+    impl_->restore(snapshot);
 }
 uint64_t MegaDrive::frames() const
 {

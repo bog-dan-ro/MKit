@@ -160,7 +160,7 @@ public:
     {
         machine_ = std::make_unique<MegaDrive>(path);
     }
-    [[= mcp::tool_t{ "Load a local raw Mega Drive cartridge and reset the machine." }]] std::string
+    [[= mcp::tool_t{ "Load a local Mega Drive cartridge (raw, .smd or .zip) and reset the machine." }]] std::string
             loadRom(std::string_view path)
     {
         try {

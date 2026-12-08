@@ -2,9 +2,11 @@
 #include "mkit/M68000.h"
 #include "Decode.h"
 #include "Endian.h"
+#include <zxkit/core/StateStream.h>
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <stdexcept>
 
 namespace mkit {
 using namespace detail;
@@ -184,6 +186,52 @@ void M68000::setRegisters(const M68kRegisters &registers)
     r_ = registers;
     tracePending_ = false;
     r_.sr &= 0xa71f;
+}
+void M68000::saveState(zxkit::StateWriter &w) const
+{
+    for (auto v : r_.d)
+        w.write(v);
+    for (auto v : r_.a)
+        w.write(v);
+    w.write(r_.pc);
+    w.write(r_.usp);
+    w.write(r_.ssp);
+    w.write(r_.sr);
+    w.writeBool(r_.stopped);
+    w.writeBool(r_.halted);
+    w.write(cycles_);
+    w.write(instructionPc_);
+    w.write(opcode_);
+    w.write<uint8_t>(uint8_t(irq_));
+    w.writeBool(nmi_);
+    w.writeBool(tracePending_);
+}
+void M68000::loadState(zxkit::StateReader &r)
+{
+    M68kRegisters regs;
+    for (auto &v : regs.d)
+        v = r.read<uint32_t>();
+    for (auto &v : regs.a)
+        v = r.read<uint32_t>();
+    regs.pc = r.read<uint32_t>();
+    regs.usp = r.read<uint32_t>();
+    regs.ssp = r.read<uint32_t>();
+    regs.sr = r.read<uint16_t>();
+    regs.stopped = r.readBool();
+    regs.halted = r.readBool();
+    auto cycles = r.read<uint64_t>();
+    auto instructionPc = r.read<uint32_t>();
+    auto opcode = r.read<uint16_t>();
+    auto irq = r.read<uint8_t>();
+    if (irq > 7)
+        throw std::invalid_argument("Invalid interrupt level in snapshot");
+    r_ = regs;
+    cycles_ = cycles;
+    instructionPc_ = instructionPc;
+    opcode_ = opcode;
+    irq_ = irq;
+    nmi_ = r.readBool();
+    tracePending_ = r.readBool();
 }
 void M68000::setInterruptLevel(unsigned level)
 {

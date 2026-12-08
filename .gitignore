@@ -1,4 +1,6 @@
 /build*/
+.qtcreator
+.idea
 /.cache/
 /local/
 /roms/
@@ -18,3 +20,9 @@ blastem*/
 /debian/*.debhelper.log
 /debian/*.substvars
 /debian/vendor/
+/android/.gradle/
+/android/.sdl3/
+/android/local.properties
+/android/build/
+/android/app/build/
+/android/app/.cxx/

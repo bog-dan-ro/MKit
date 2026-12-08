@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+plugins {
+    id 'com.android.application'
+}
+
+// The optional Android player: mkit-sdl built for Android, with SDL3's activity and native
+// library. SDL3 is cloned next to this project unless -Psdl3Dir=/path/to/SDL names a checkout
+// of the same release.
+def sdlTag = 'release-3.4.0'
+def sdlDir = file(findProperty('sdl3Dir') ?: "${rootDir}/.sdl3")
+def abis = (findProperty('mkitAbis') ?: 'armeabi-v7a,arm64-v8a,x86,x86_64').split(',')
+
+def fetchSdl3 = tasks.register('fetchSdl3', Exec) {
+    onlyIf { !new File(sdlDir, 'CMakeLists.txt').exists() }
+    commandLine 'git', 'clone', '--quiet', '--depth', '1', '--branch', sdlTag,
+            'https://github.com/libsdl-org/SDL.git', sdlDir.absolutePath
+}
+
+android {
+    namespace = 'org.mkit.player'
+    compileSdk = 36
+    ndkVersion = '27.2.12479018'
+
+    defaultConfig {
+        applicationId = 'org.mkit.player'
+        minSdk = 21
+        targetSdk = 35
+        versionCode = 1
+        versionName = '0.1.0'
+        ndk.abiFilters.addAll(abis)
+        externalNativeBuild {
+            cmake {
+                // NDK r27 needs the opt-in to link 16 KB aligned libraries, which Android 15+
+                // devices and Google Play require.
+                arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON',
+                        '-DMKIT_BUILD_SDL=ON',
+                        "-DFETCHCONTENT_SOURCE_DIR_SDL3=${sdlDir}"
+                targets 'mkit-sdl'
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file('../../CMakeLists.txt')
+            version = '3.30.0+'
+        }
+    }
+    sourceSets.main.java.srcDir "${sdlDir}/android-project/app/src/main/java"
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+    lint {
+        abortOnError = false
+    }
+}
+
+// SDL's Java sources and the CMake configuration both need the checkout.
+tasks.configureEach { task ->
+    if (task.name == 'preBuild' || task.name.startsWith('configureCMake')
+            || task.name.startsWith('generateJsonModel') || task.name.startsWith('buildCMake'))
+        task.dependsOn fetchSdl3
+}

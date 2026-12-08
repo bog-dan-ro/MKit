@@ -5,6 +5,11 @@
 #include <cstdint>
 #include <vector>
 
+namespace zxkit {
+class StateWriter;
+class StateReader;
+} // namespace zxkit
+
 namespace mkit {
 class Sound final : private ymfm::ymfm_interface
 {
@@ -17,6 +22,8 @@ public:
     void writeFm(unsigned port, uint8_t data, uint64_t cycle);
     uint8_t readFm(uint64_t cycle);
     void writePsg(uint8_t data, uint64_t cycle);
+    void saveState(zxkit::StateWriter &writer);
+    void loadState(zxkit::StateReader &reader);
     const std::vector<int16_t> &samples() const
     {
         return previous_;

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Sound.h"
+#include <zxkit/core/StateStream.h>
 #include <algorithm>
 #include <limits>
+#include <stdexcept>
 
 namespace mkit {
 void Sound::reset()
@@ -20,6 +22,92 @@ void Sound::reset()
     previous_.clear();
     current_.reserve(2300);
     previous_.reserve(2300);
+}
+void Sound::saveState(zxkit::StateWriter &w)
+{
+    std::vector<uint8_t> chip;
+    ymfm::ymfm_saved_state saved(chip, true);
+    fm_.save_restore(saved);
+    w.write<uint32_t>(uint32_t(chip.size()));
+    w.writeBytes(chip);
+    for (auto v : timer_)
+        w.write(v);
+    w.write(now_);
+    w.write(nextSample_);
+    w.write(busyUntil_);
+    for (auto *samples : { &current_, &previous_ }) {
+        w.write<uint32_t>(uint32_t(samples->size()));
+        for (auto v : *samples)
+            w.write(v);
+    }
+    for (auto v : period_)
+        w.write(uint32_t(v));
+    for (auto v : count_)
+        w.write(uint32_t(v));
+    for (auto v : volume_)
+        w.write(uint32_t(v));
+    for (auto v : high_)
+        w.writeBool(v);
+    w.write(uint32_t(latch_));
+    w.write(uint32_t(noise_));
+    w.write(uint32_t(phase_));
+    w.write(shift_);
+}
+void Sound::loadState(zxkit::StateReader &r)
+{
+    // ymfm reads without bounds checks, so the chip block must have exactly the size it writes.
+    std::vector<uint8_t> chip;
+    {
+        ymfm::ymfm_saved_state probe(chip, true);
+        fm_.save_restore(probe);
+    }
+    if (r.read<uint32_t>() != chip.size())
+        throw std::invalid_argument("Unexpected YM2612 state size in snapshot");
+    r.readBytes(chip);
+    std::array<uint64_t, 2> timer;
+    for (auto &v : timer)
+        v = r.read<uint64_t>();
+    auto now = r.read<uint64_t>(), nextSample = r.read<uint64_t>(), busyUntil = r.read<uint64_t>();
+    std::vector<int16_t> samples[2];
+    for (auto &list : samples) {
+        auto count = r.read<uint32_t>();
+        if (count > r.remaining() / sizeof(int16_t))
+            throw std::invalid_argument("Truncated audio in snapshot");
+        list.resize(count);
+        for (auto &v : list)
+            v = r.read<int16_t>();
+    }
+    std::array<unsigned, 4> period, count, volume;
+    std::array<bool, 4> high;
+    for (auto &v : period)
+        v = r.read<uint32_t>();
+    for (auto &v : count)
+        v = r.read<uint32_t>();
+    for (auto &v : volume)
+        v = r.read<uint32_t>();
+    for (auto &v : high)
+        v = r.readBool();
+    auto latch = r.read<uint32_t>(), noise = r.read<uint32_t>(), phase = r.read<uint32_t>();
+    auto shift = r.read<uint16_t>();
+    if (latch > 7 || noise > 7 || phase >= 240 || *std::ranges::max_element(volume) > 15)
+        throw std::invalid_argument("Invalid PSG state in snapshot");
+
+    ymfm::ymfm_saved_state saved(chip, false);
+    fm_.save_restore(saved);
+    timer_ = timer;
+    now_ = now;
+    nextSample_ = nextSample;
+    busyUntil_ = busyUntil;
+    current_ = std::move(samples[0]);
+    previous_ = std::move(samples[1]);
+    period_ = period;
+    count_ = count;
+    volume_ = volume;
+    high_ = high;
+    latch_ = latch;
+    noise_ = noise;
+    phase_ = phase;
+    shift_ = shift;
 }
 void Sound::resetFm(uint64_t cycle)
 {

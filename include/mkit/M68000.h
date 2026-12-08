@@ -6,6 +6,11 @@
 #include <span>
 #include <string>
 
+namespace zxkit {
+class StateWriter;
+class StateReader;
+} // namespace zxkit
+
 namespace mkit {
 
 // The 68000 drives 24 address pins. Direct pages contain bytes in bus order.
@@ -83,6 +88,9 @@ public:
     M68kRegisters registers() const;
     void setRegisters(const M68kRegisters &registers);
     Instruction disassemble(uint32_t address) const;
+    // Complete processor state, including the cycle counter and pending interrupts.
+    void saveState(zxkit::StateWriter &writer) const;
+    void loadState(zxkit::StateReader &reader);
 
 private:
     struct Operand

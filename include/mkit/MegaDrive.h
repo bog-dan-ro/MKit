@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <set>
+#include <span>
 #include <vector>
 
 namespace mkit {
@@ -26,9 +27,15 @@ struct VideoSprite
     bool flipX, flipY, priority;
 };
 
+// The largest cartridge file the constructors take: a 4 MiB ROM inside a copier header or ZIP.
+inline constexpr size_t cartridgeFileLimit = 8 * 1024 * 1024;
+
 class MegaDrive
 {
 public:
+    // A cartridge is a raw ROM, a byte-swapped ROM, a copier dump with a 512-byte header
+    // (Super Magic Drive interleaved or plain), or a ZIP holding one of those; the largest file
+    // in the archive is used.
     explicit MegaDrive(std::vector<uint8_t> cartridge, Region region = Region::Auto);
     explicit MegaDrive(const std::filesystem::path &cartridge, Region region = Region::Auto);
     ~MegaDrive();
@@ -52,6 +59,11 @@ public:
     uint8_t buttons(unsigned port = 1) const;
     void pokeRam(uint32_t address, uint8_t value);
     Instruction disassemble(uint32_t address) const;
+    // Complete machine state, bound to this cartridge and region. Controller buttons are host
+    // input and are not part of it. loadSnapshot throws and leaves the machine untouched when the
+    // data is truncated, corrupt, or from another cartridge.
+    std::vector<uint8_t> saveSnapshot();
+    void loadSnapshot(std::span<const uint8_t> snapshot);
 
     uint64_t frames() const;
     uint64_t cycles() const;

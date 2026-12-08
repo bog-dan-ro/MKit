@@ -3,6 +3,11 @@
 #include "mkit/MegaDrive.h"
 #include <array>
 
+namespace zxkit {
+class StateWriter;
+class StateReader;
+} // namespace zxkit
+
 namespace mkit {
 class Vdp
 {
@@ -43,6 +48,8 @@ public:
         return regs_[1] & 8 ? 240 : 224;
     }
     std::array<uint32_t, 320 * 240> pixels{};
+    void saveState(zxkit::StateWriter &writer) const;
+    void loadState(zxkit::StateReader &reader);
 
 private:
     void transfer(uint16_t value);

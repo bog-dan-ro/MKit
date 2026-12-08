@@ -14,7 +14,28 @@ ctest --test-dir build --output-on-failure
 build/mkit-sdl /path/to/cartridge.gen
 ```
 
-Open a raw, big-endian cartridge image up to 4 MiB. Region selection uses the cartridge header. The player supports both PAL and NTSC timing. The D-pad maps to the arrow keys, A/B/C to Z/X/C, and Start to Enter. A connected SDL gamepad also works. Space pauses, F10 steps one 68000 instruction, F5 resets, and Escape closes the window.
+Open a cartridge of up to 4 MiB: a raw big-endian image (.bin, .gen, .md), a byte-swapped dump, a copier dump with a 512-byte header (.smd, Super Magic Drive interleaved or plain), or a ZIP holding one of those. From a ZIP, MKit loads the largest file, so a bundled readme is skipped. Region selection uses the cartridge header. The player supports both PAL and NTSC timing. The D-pad maps to the arrow keys, A/B/C to Z/X/C, and Start to Enter. A connected SDL gamepad also works. Space pauses, F10 steps one 68000 instruction, F5 resets, F cycles the screen filter, and Escape closes the window.
+
+### Touch UI and Android
+
+`mkit-sdl` can run with a touch overlay: a virtual D-pad in the bottom left corner, A, B, C and Start in the bottom right corner, and a menu button in the top right corner (Back or Escape also toggles the menu). The pad is hidden while a game controller is connected, and a controller can still open the menu with Select and navigate it with the D-pad, South and East. The menu has the entries Insert Cartridge, Save Snapshot, Load Snapshot, Filter and Exit. Cartridges and snapshots go through the system file dialog, which is the Storage Access Framework on Android. A snapshot holds the complete machine state and only loads into the same cartridge. The overlay starts without a cartridge, so `mkit-sdl` needs no ROM argument in that mode.
+
+The overlay is always on in Android builds. On a desktop it is off unless you configure with `-DMKIT_SDL_TOUCH_UI=ON`, where a mouse stands in for a finger.
+
+The Android app is optional and lives in [android/](android/). The CMake build never enters that directory, so none of this affects desktop or Debian builds. It needs the Android SDK with platform 36, NDK 27.2.12479018 and CMake 3.30 or newer on `PATH` (the SDK's bundled CMake is older), and a JDK 17 to 21.
+
+```sh
+cd android
+export ANDROID_HOME=/path/to/android-sdk JAVA_HOME=/path/to/jdk21
+./gradlew assembleDebug                      # arm64-v8a and x86_64
+./gradlew assembleDebug -PmkitAbis=x86_64    # one ABI only
+```
+
+The first build clones SDL3 into `android/.sdl3` for its Java activity and native library. Pass `-Psdl3Dir=/path/to/SDL` to use an existing checkout of the same release instead. The APK is `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+### Screen filters
+
+`mkit-sdl` can run the picture through ZxKit's software screen filters. Press F, or tap the Filter entry of the touch menu, which shows the current filter, to step through Off, Scale3x, HQ3x, xBRZ 3x, 2xSaI, Super 2xSaI, Super Eagle, TV 3x and Scanlines 3x. A desktop window shows the filter in its title. The filters come from ZxKit's optional `ZX::VideoFilters` target. CMake enables them when it finds that target and leaves them out otherwise.
 
 ### Debian packages
 
@@ -41,6 +62,8 @@ prepared dependencies.
 
 ## Core and debugger
 
+`MegaDrive::saveSnapshot()` and `loadSnapshot()` capture and restore the whole machine: both CPUs, VDP, YM2612, PSG, RAM and timing. A snapshot is bound to its cartridge and region, and a failed load leaves the machine untouched. Controller buttons are host input and are not saved.
+
 `M68000` runs against an `M68kBus`. A machine can map 64 KiB pages of cartridge or RAM directly and implement its memory-mapped devices through the bus callbacks. Word and long accesses preserve the 68000's high-byte-first ordering on both little- and big-endian hosts. Z80 sound RAM uses ZxKit's native memory interface. Each `MegaDrive` owns its hardware and advances synchronously. `SharedMegaDrive` provides SafeCpp guards when a caller shares it between threads. [CPU interface](include/mkit/M68000.h) · [Mega Drive interface](include/mkit/MegaDrive.h)
 
 ```sh
@@ -50,7 +73,7 @@ build/mkit-run /path/to/cartridge.gen --region E --frames 600 --screenshot build
 
 The terminal debugger accepts `regs`, `step [count]`, `run [frames]`, `break address`, `delete address`, `breaks`, `mem address [bytes]`, `dis [address [count]]`, `reset` and `quit`. Numbers accept decimal, `0x` and `$` hexadecimal notation. A breakpoint stops before its instruction. The next run resumes past that hit. Memory inspection and disassembly preserve device state.
 
-A CMake consumer can add MKit as a subdirectory or through FetchContent and link `MKit::MKit`. The library uses C++23. Top-level builds can disable optional targets with `MKIT_BUILD_MCP`, `MKIT_BUILD_SDL`, `MKIT_BUILD_TOOLS` and `MKIT_BUILD_TESTS`. To use a local ZxKit checkout, pass `-DFETCHCONTENT_SOURCE_DIR_ZXKIT=/absolute/path/to/zxkit` at configure time. MKit consumes ZxKit's existing `ZX::Kit` target and its public CPU, clock and MMU interfaces. [ZxKit](https://github.com/bog-dan-ro/ZxKit) · [SafeCpp](https://github.com/bog-dan-ro/safecpp) · [ymfm](https://github.com/aaronsgiles/ymfm)
+A CMake consumer can add MKit as a subdirectory or through FetchContent and link `MKit::MKit`. The library uses C++23. The core library is in `src/`, the frontends in `tools/` and the tests in `tests/`, each with its own `CMakeLists.txt`. Top-level builds can disable optional targets with `MKIT_BUILD_MCP`, `MKIT_BUILD_SDL`, `MKIT_BUILD_TOOLS` and `MKIT_BUILD_TESTS`. `MKIT_INSTALL` needs an installed ZxKit package, so turn it off when CMake fetches ZxKit. To use a local ZxKit checkout, pass `-DFETCHCONTENT_SOURCE_DIR_ZXKIT=/absolute/path/to/zxkit` at configure time. MKit consumes ZxKit's existing `ZX::Kit` target and its public CPU, clock and MMU interfaces. [ZxKit](https://github.com/bog-dan-ro/ZxKit) · [SafeCpp](https://github.com/bog-dan-ro/safecpp) · [ymfm](https://github.com/aaronsgiles/ymfm)
 
 ## MCP
 
@@ -71,7 +94,7 @@ Run `build/mkit-mcp --list-tools` to inspect the argument schemas. The machine a
 
 ## Verification
 
-CTest generates its own test cartridge. It exercises byte lanes on both CPUs, page crossings, exceptions, interrupts, Z80 bus arbitration, VDP transfers, controller input, audio, debugger stops, the SDL3 player and the stdio MCP protocol.
+CTest generates its own test cartridge. It exercises byte lanes on both CPUs, page crossings, exceptions, interrupts, Z80 bus arbitration, VDP transfers, controller input, audio, snapshot round trips, debugger stops, the SDL3 player and the stdio MCP protocol.
 
 The optional instruction audit reads the upstream v1 binary vectors and checks the 68000's registers, listed memory bytes and total cycles after each instruction. The corpus contains 317,500 cases across 127 files. The audit covers architectural results and instruction duration. Individual bus transactions and prefetch queue contents are outside that comparison. [SingleStepTests/m68000](https://github.com/SingleStepTests/m68000)
 
