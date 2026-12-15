@@ -4,7 +4,7 @@ Priority: optional
 Maintainer: BogDan Vatra <bogdan@kde.org>
 Build-Depends: debhelper-compat (= 13),
  cmake (>= 3.30),
- g++ (>= 4:16.2),
+ g++-for-host (>= 4:16.2),
  libboost-json-dev (>= 1.92),
  libmcppp-dev (>= 0.1.0),
  libpng-dev,
