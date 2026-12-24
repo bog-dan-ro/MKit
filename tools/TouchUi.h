@@ -23,7 +23,8 @@ public:
         int cnt = 0;
         auto touchDevices = SDL_GetTouchDevices(&cnt);
         for (int i = 0; i < cnt; ++i) {
-            if (touchDevices[0] != SDL_MOUSE_TOUCHID)
+            if (touchDevices[i] != SDL_MOUSE_TOUCHID && touchDevices[i] != SDL_PEN_TOUCHID
+                && SDL_GetTouchDeviceType(touchDevices[i]) == SDL_TOUCH_DEVICE_DIRECT)
                 ++touchDevices_;
         }
         SDL_free(touchDevices);

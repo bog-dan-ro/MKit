@@ -206,6 +206,7 @@ int main(int argc, char **argv)
         SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
         SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
         SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+        SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK, "0");
         check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD));
         check(SDL_CreateWindowAndRenderer(
                 title.c_str(), 960, 720,
@@ -608,4 +609,5 @@ int main(int argc, char **argv)
         std::cerr << "mkit-sdl: " << e.what() << '\n';
         return 1;
     }
+    return 0;
 }
