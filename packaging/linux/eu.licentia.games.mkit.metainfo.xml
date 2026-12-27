@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026, BogDan Vatra <bogdan@kde.org> -->
+<component type="desktop-application">
+  <id>eu.licentia.games.mkit</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>MKit</name>
+  <summary>Play and debug Sega Mega Drive software</summary>
+  <developer id="eu.licentia">
+    <name>BogDan Vatra</name>
+  </developer>
+  <description>
+    <p>MKit is a Motorola 68000 and Sega Mega Drive emulator with an SDL3 player
+    supporting keyboards, game controllers, and touch screens.</p>
+    <p>Load raw, byte-swapped, copier (.smd), or ZIP-compressed Mega Drive
+    cartridges, save and restore full machine snapshots, and apply software
+    screen filters including Scale3x, HQ3x, xBRZ, 2xSaI, and scanlines.</p>
+  </description>
+
+  <launchable type="desktop-id">eu.licentia.games.mkit.desktop</launchable>
+  <url type="homepage">https://github.com/bog-dan-ro/mkit</url>
+  <url type="bugtracker">https://github.com/bog-dan-ro/mkit/issues</url>
+  <provides>
+    <binary>mkit-sdl</binary>
+  </provides>
+  <categories>
+    <category>Game</category>
+    <category>Emulator</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-27">
+      <description>
+        <p>Initial MKit release</p>
+        <ul>
+          <li>Motorola 68000 interpreter, disassembler, VDP, PSG, Z80 (via ZxKit), and YM2612 (via ymfm)</li>
+          <li>SDL3 player with PAL/NTSC timing, gamepads, touch overlay, and full-state snapshots</li>
+          <li>Optional software screen filters from ZxKit</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

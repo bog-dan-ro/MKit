@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="logo.png" alt="MKit" width="192">
+</p>
+
 # MKit
 
 MKit is a C++23 Motorola 68000 emulation library. Its first machine is the Sega Mega Drive. MKit implements the 68000 interpreter, disassembler, console bus, video processor and PSG. The sound CPU uses ZxKit's Z80 core. The YM2612 uses ymfm. MKit is licensed under GPL-3.0-or-later. [License](LICENSE) · [Full text](COPYING)
@@ -59,6 +63,27 @@ For a `3.0 (quilt)` source build, provide the upstream archive
 `../mkit_0.1.0.orig.tar.xz` and run `dpkg-buildpackage -us -uc -S` after
 preparing the pinned sources. The Debian part of the source package carries the
 prepared dependencies.
+
+### Linux AppImage and Windows zip
+
+Both scripts build inside Docker using Debian containers, so only Docker is
+required on the host. Each script builds its container image on first use and
+rebuilds it when its `Dockerfile` changes.
+
+```sh
+packaging/linux/build.sh
+packaging/windows/build.sh
+```
+
+[packaging/linux/build.sh](packaging/linux/build.sh) builds `mkit-sdl` against
+SDL3 in Debian stable and outputs `MKit-<version>-linux-<arch>.AppImage` under
+`build/appimage-docker/packages/`. [packaging/windows/build.sh](packaging/windows/build.sh)
+cross-compiles `mkit-sdl.exe` and `mkit-run.exe` with MinGW-w64, bundles `SDL3.dll`
+and the MinGW runtime DLLs, and outputs `MKit-<version>-windows-x86_64.zip`
+under `build/windows-x86_64/packages/`.
+
+Both scripts accept `--zxkit DIR` to use a local ZxKit checkout, `--fetch-zxkit`
+to fetch ZxKit from GitHub, `--jobs N`, `--build-dir DIR`, and `--rebuild-image`.
 
 ## Core and debugger
 

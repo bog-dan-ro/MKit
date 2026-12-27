@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-genesis-rom">
+    <comment>Sega Mega Drive / Genesis ROM</comment>
+    <glob pattern="*.gen"/>
+    <glob pattern="*.md"/>
+    <glob pattern="*.smd"/>
+  </mime-type>
+</mime-info>

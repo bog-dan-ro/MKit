@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=MKit
+GenericName=Sega Mega Drive Emulator
+Comment=Play and debug Sega Mega Drive software
+Exec=mkit-sdl %f
+Icon=eu.licentia.games.mkit
+Terminal=false
+Categories=Game;Emulator;
+Keywords=Sega;Mega Drive;Genesis;68000;M68K;Z80;
+MimeType=application/x-genesis-rom;
+StartupNotify=true
